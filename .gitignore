@@ -1,0 +1,11 @@
+# Built app — distributed via GitHub Releases
+WiFiAnalyzer.app/
+
+# macOS
+.DS_Store
+
+# Log files produced by the app
+*.csv
+
+# Old/legacy files
+gammalt/

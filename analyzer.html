@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WiFi Analyzer</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      background: #f0f2f5;
+      color: #1a1a2e;
+      min-height: 100vh;
+    }
+
+    header {
+      background: #1a1a2e;
+      color: white;
+      padding: 0 24px;
+      height: 56px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+    }
+    header h1 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+    .header-meta { font-size: 12px; opacity: 0.45; max-width: 60%; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .header-reload {
+      font-size: 12px; color: #818cf8; cursor: pointer; text-decoration: underline;
+      text-underline-offset: 3px; margin-left: 16px; white-space: nowrap;
+    }
+
+    /* ── Upload ── */
+    #upload-section {
+      display: flex; align-items: center; justify-content: center;
+      min-height: calc(100vh - 56px);
+    }
+    .upload-card {
+      background: white; border-radius: 16px; padding: 56px 48px;
+      text-align: center; box-shadow: 0 4px 24px rgba(0,0,0,0.08);
+      max-width: 480px; width: 100%;
+      border: 2px dashed transparent; transition: border-color 0.15s, background 0.15s;
+    }
+    .upload-card.drag-over { border-color: #4f46e5; background: #f5f3ff; }
+    .upload-icon { font-size: 52px; margin-bottom: 20px; }
+    .upload-card h2 { font-size: 22px; margin-bottom: 8px; }
+    .upload-card p { color: #6b7280; font-size: 14px; line-height: 1.6; margin-bottom: 28px; }
+    .upload-label {
+      display: inline-block; padding: 12px 28px; background: #4f46e5; color: white;
+      border-radius: 8px; cursor: pointer; font-weight: 500; font-size: 15px; transition: background 0.15s;
+    }
+    .upload-label:hover { background: #4338ca; }
+    #file-input { display: none; }
+
+    /* ── Analysis layout ── */
+    #analysis-section { padding: 24px; max-width: 1440px; margin: 0 auto; }
+
+    /* ── Stats bar ── */
+    .stats-bar {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 18px;
+    }
+    .stat-card {
+      background: white; border-radius: 10px; padding: 16px 20px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+    }
+    .stat-value { font-size: 26px; font-weight: 700; color: #4f46e5; display: block; }
+    .stat-value.red   { color: #ef4444; }
+    .stat-value.amber { color: #f59e0b; }
+    .stat-value.green { color: #10b981; }
+    .stat-label { font-size: 12px; color: #6b7280; margin-top: 3px; display: block; }
+    .stat-sub   { font-size: 11px; color: #9ca3af; margin-top: 2px; display: block; }
+
+    /* ── Machine filter pills ── */
+    .machine-filters {
+      display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; align-items: center;
+    }
+    .machine-filters > span {
+      font-size: 11px; font-weight: 700; color: #6b7280; text-transform: uppercase;
+      letter-spacing: 0.06em; margin-right: 4px;
+    }
+    .machine-pill {
+      padding: 5px 14px; border-radius: 999px; border: 2px solid currentColor;
+      background: transparent; font-size: 13px; font-weight: 500; cursor: pointer;
+      transition: all 0.15s; line-height: 1;
+    }
+    .machine-pill.active  { color: white !important; }
+    .machine-pill.inactive { opacity: 0.35; background: transparent !important; }
+
+    /* ── Chart card ── */
+    .chart-card {
+      background: white; border-radius: 10px; padding: 20px 24px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.06); margin-bottom: 18px;
+    }
+    .chart-card h3 {
+      font-size: 11px; font-weight: 700; color: #6b7280;
+      text-transform: uppercase; letter-spacing: 0.07em; margin-bottom: 16px;
+    }
+    .chart-wrap { position: relative; height: 220px; }
+
+    /* ── Table card ── */
+    .table-card {
+      background: white; border-radius: 10px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.06); margin-bottom: 18px; overflow: hidden;
+    }
+    .table-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 16px 20px; border-bottom: 1px solid #f3f4f6;
+    }
+    .table-header h3 { font-size: 14px; font-weight: 600; }
+    .table-count { font-size: 12px; color: #9ca3af; }
+    .table-scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th {
+      text-align: left; padding: 9px 16px; font-size: 11px; font-weight: 700;
+      color: #6b7280; text-transform: uppercase; letter-spacing: 0.05em;
+      border-bottom: 1px solid #f3f4f6; white-space: nowrap;
+    }
+    td { padding: 10px 16px; border-bottom: 1px solid #f9fafb; color: #374151; }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: #fafafa; }
+
+    .mono { font-family: ui-monospace, 'SF Mono', monospace; font-size: 12px; }
+    .badge {
+      display: inline-block; padding: 2px 9px; border-radius: 999px;
+      font-size: 11px; font-weight: 600; white-space: nowrap;
+    }
+    .badge-red   { background: #fee2e2; color: #991b1b; }
+    .badge-amber { background: #fef3c7; color: #92400e; }
+    .badge-green { background: #d1fae5; color: #065f46; }
+    .badge-blue  { background: #dbeafe; color: #1e40af; }
+
+    .empty { text-align: center; padding: 40px; color: #9ca3af; font-size: 14px; }
+
+    /* ── Sticky verdict box ── */
+    .verdict {
+      margin: 0 20px 16px;
+      padding: 12px 16px; border-radius: 8px;
+      font-size: 13px; line-height: 1.6;
+    }
+    .verdict.warn { background: #fff7ed; border: 1px solid #fed7aa; color: #92400e; }
+    .verdict.ok   { background: #f0fdf4; border: 1px solid #bbf7d0; color: #14532d; }
+
+    @media (max-width: 700px) {
+      .stats-bar { grid-template-columns: repeat(2, 1fr); }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>WiFi Analyzer</h1>
+  <div style="display:flex;align-items:center;gap:0">
+    <span class="header-meta" id="header-meta"></span>
+    <span class="header-reload" id="header-reload" style="display:none" onclick="resetToUpload()">Ladda nya filer</span>
+  </div>
+</header>
+
+<!-- Upload -->
+<div id="upload-section">
+  <div class="upload-card" id="drop-zone">
+    <div class="upload-icon">📡</div>
+    <h2>WiFi-loggfiler</h2>
+    <p>Dra och släpp en eller flera CSV-filer från WiFi Analyzer hit, eller klicka för att välja filer. Flera filer från olika maskiner kan laddas samtidigt.</p>
+    <label class="upload-label">
+      Välj filer
+      <input type="file" id="file-input" multiple accept=".csv">
+    </label>
+  </div>
+</div>
+
+<!-- Analysis -->
+<div id="analysis-section" style="display:none">
+  <div class="stats-bar" id="stats-bar"></div>
+
+  <div class="machine-filters" id="machine-filters">
+    <span>Maskiner:</span>
+  </div>
+
+  <div class="chart-card">
+    <h3>Signalstyrka (RSSI) — röd streckad linje = gräns för svag signal</h3>
+    <div class="chart-wrap"><canvas id="rssi-chart"></canvas></div>
+  </div>
+
+  <div class="chart-card">
+    <h3>Sändningshastighet (Tx-rate) — gul streckad linje = gräns för låg hastighet</h3>
+    <div class="chart-wrap"><canvas id="tx-chart"></canvas></div>
+  </div>
+
+  <div class="chart-card">
+    <h3>SNR (Signal-to-Noise Ratio) — det viktigaste måttet på länkkvalitet</h3>
+    <div class="chart-wrap"><canvas id="snr-chart"></canvas></div>
+  </div>
+
+  <div class="table-card">
+    <div class="table-header">
+      <h3>AP-byten (roaming)</h3>
+      <span class="table-count" id="roam-count"></span>
+    </div>
+    <div id="sticky-verdict"></div>
+    <div class="table-scroll" id="roam-table"></div>
+  </div>
+
+  <div class="table-card">
+    <div class="table-header">
+      <h3>Sticky client — perioder med svag signal utan AP-byte</h3>
+      <span class="table-count" id="sticky-count"></span>
+    </div>
+    <div id="sticky-analysis-verdict"></div>
+    <div class="table-scroll" id="sticky-table"></div>
+  </div>
+</div>
+
+<script>
+// ── Config ────────────────────────────────────────────────────────────────────
+const RSSI_THRESHOLD  = -72;        // dBm  (fallback when noise unavailable)
+const SNR_THRESHOLD   = 20;         // dB   (primary threshold — signal quality)
+const TX_THRESHOLD    = 50;         // Mbit/s
+const STICKY_MIN_MS   = 2 * 60e3;   // 2 minutes (8 samples at 15 s interval)
+
+const COLORS = [
+  '#6366f1','#f59e0b','#10b981','#ec4899',
+  '#8b5cf6','#06b6d4','#f97316','#84cc16'
+];
+
+// ── State ─────────────────────────────────────────────────────────────────────
+let allRows       = [];
+let machines      = [];
+let activeMachines = new Set();
+let rssiChart     = null;
+let txChart       = null;
+let snrChart      = null;
+
+// ── CSV Parsing ───────────────────────────────────────────────────────────────
+function parseNum(s) {
+  if (!s) return null;
+  const t = s.trim();
+  if (t === 'N/A' || t === '') return null;
+  const n = parseFloat(t);
+  return isNaN(n) ? null : n;
+}
+
+function parseCSV(text, filename) {
+  const lines = text.trim().split('\n');
+  if (lines.length < 2) return [];
+
+  // Header-based column detection — works for both old (11-col) and new (15-col) format
+  const header = lines[0].split(',').map(h => h.trim());
+  const col = name => header.indexOf(name);
+
+  const iTs        = col('timestamp');
+  const iHost      = col('hostname');
+  const iSsid      = col('ssid');
+  const iBssid     = col('bssid');
+  const iRssi      = col('rssi_dbm');
+  const iNoise     = col('noise_dbm');
+  const iChannel   = col('channel');
+  const iTxRate    = col('tx_rate_mbit');
+  const iPing      = col('gateway_ping_ms');
+  const iLoss      = col('packet_loss_pct');
+  const iEvent     = col('event');
+  // New columns (absent in old files → indexOf returns -1)
+  const iPhyMode   = col('phy_mode');
+  const iWidth     = col('width_mhz');
+  const iNeighbors = col('neighbors');
+
+  const g = (p, i, fb = '') => i >= 0 && i < p.length ? (p[i]?.trim() || fb) : fb;
+
+  // Fixed column positions for the new 15-column schema.
+  // Used when a data row has more columns than the header (mixed-format CSV where
+  // old 11-col header is followed by new 15-col rows from an updated app build).
+  const NEW = { ts:0, host:1, ssid:2, bssid:3, rssi:4, noise:5, snr:6,
+                phy:7, width:8, ch:9, tx:10, ping:11, loss:12, nb:13, ev:14 };
+
+  const rows = [];
+  for (let i = 1; i < lines.length; i++) {
+    const l = lines[i].trim();
+    if (!l) continue;
+    const p = l.split(',');
+
+    // Detect new-format row even when header is old (schema mismatch after rebuild)
+    const isNew = p.length >= 15;
+    const ri    = isNew ? NEW.ts    : iTs;
+    const rHost = isNew ? NEW.host  : iHost;
+    const rSsid = isNew ? NEW.ssid  : iSsid;
+    const rBss  = isNew ? NEW.bssid : iBssid;
+    const rRssi = isNew ? NEW.rssi  : iRssi;
+    const rNois = isNew ? NEW.noise : iNoise;
+    const rCh   = isNew ? NEW.ch    : iChannel;
+    const rTx   = isNew ? NEW.tx    : iTxRate;
+    const rPing = isNew ? NEW.ping  : iPing;
+    const rLoss = isNew ? NEW.loss  : iLoss;
+    const rEv   = isNew ? NEW.ev    : iEvent;
+    const rPhy  = isNew ? NEW.phy   : iPhyMode;
+    const rW    = isNew ? NEW.width : iWidth;
+    const rNb   = isNew ? NEW.nb    : iNeighbors;
+
+    const ts = g(p, ri);
+    const t  = new Date(ts).getTime();
+    if (!ts || isNaN(t)) continue;
+    const evStr = g(p, rEv);
+    rows.push({
+      ts, time: t, filename,
+      hostname  : g(p, rHost, 'Unknown'),
+      ssid      : g(p, rSsid, 'N/A'),
+      bssid     : g(p, rBss,  'N/A'),
+      rssi      : parseNum(g(p, rRssi)),
+      noise     : parseNum(g(p, rNois)),
+      channel   : parseNum(g(p, rCh)),
+      txRate    : parseNum(g(p, rTx)),
+      pingMs    : parseNum(g(p, rPing)),
+      loss      : parseNum(g(p, rLoss)),
+      events    : evStr ? evStr.split(';').filter(Boolean) : [],
+      phyMode   : rPhy  >= 0 ? (g(p, rPhy)  || null) : null,
+      widthMHz  : rW    >= 0 ? parseNum(g(p, rW))     : null,
+      neighbors : rNb   >= 0 ? g(p, rNb)              : '',
+    });
+  }
+  return rows;
+}
+
+// ── Analysis ──────────────────────────────────────────────────────────────────
+function parseNeighbors(str) {
+  if (!str) return [];
+  return str.split('|').filter(Boolean).map(n => {
+    const at = n.lastIndexOf('@');
+    if (at < 0) return null;
+    const rssi = parseInt(n.slice(at + 1), 10);
+    return isNaN(rssi) ? null : { bssid: n.slice(0, at), rssi };
+  }).filter(Boolean);
+}
+
+function getRoamEvents(rows) {
+  const prevBSSID = {};
+  const result = [];
+  for (const row of rows) {
+    if (row.events.includes('ROAM')) {
+      result.push({
+        ts        : row.ts,
+        hostname  : row.hostname,
+        ssid      : row.ssid,
+        fromBSSID : prevBSSID[row.hostname] || '—',
+        toBSSID   : row.bssid,
+        rssi      : row.rssi,
+        txRate    : row.txRate,
+        phyMode   : row.phyMode,
+        widthMHz  : row.widthMHz,
+      });
+    }
+    if (row.bssid && row.bssid !== 'N/A') prevBSSID[row.hostname] = row.bssid;
+  }
+  return result;
+}
+
+function detectStickyPeriods(rows) {
+  // Group by machine and sort
+  const byMachine = {};
+  for (const r of rows) {
+    if (!byMachine[r.hostname]) byMachine[r.hostname] = [];
+    byMachine[r.hostname].push(r);
+  }
+
+  const periods = [];
+  for (const [hostname, machRows] of Object.entries(byMachine)) {
+    machRows.sort((a, b) => a.time - b.time);
+    let start = null;
+    let cur   = [];
+
+    let bestNbRssi  = -Infinity;
+    let bestNbBssid = null;
+
+    const flushWithNb = () => {
+      if (start && cur.length >= 2) {
+        const dur = cur.at(-1).time - start.time;
+        if (dur >= STICKY_MIN_MS) {
+          const rssis   = cur.map(r => r.rssi).filter(v => v !== null);
+          const txRates = cur.map(r => r.txRate).filter(v => v !== null);
+          const snrs    = cur.filter(r => r.rssi !== null && r.noise !== null)
+                             .map(r => r.rssi - r.noise);
+          const avg = arr => arr.length ? Math.round(arr.reduce((a,b)=>a+b,0)/arr.length) : null;
+          periods.push({
+            hostname,
+            ssid       : start.ssid,
+            start      : start.ts,
+            end        : cur.at(-1).ts,
+            startTime  : start.time,
+            endTime    : cur.at(-1).time,
+            durMin     : Math.round(dur / 60e3),
+            avgRssi    : avg(rssis),
+            minRssi    : rssis.length   ? Math.min(...rssis)   : null,
+            avgSnr     : avg(snrs),
+            minSnr     : snrs.length    ? Math.min(...snrs)    : null,
+            avgTxRate  : avg(txRates),
+            minTxRate  : txRates.length ? Math.min(...txRates) : null,
+            bestNbBssid: bestNbBssid,
+            bestNbRssi : bestNbRssi === -Infinity ? null : bestNbRssi,
+          });
+        }
+      }
+      start = null; cur = []; bestNbRssi = -Infinity; bestNbBssid = null;
+    };
+
+    for (const row of machRows) {
+      // SNR is primary threshold; fall back to RSSI if noise not recorded
+      const snr  = (row.rssi !== null && row.noise !== null) ? row.rssi - row.noise : null;
+      const weak = snr !== null ? snr < SNR_THRESHOLD
+                                : (row.rssi !== null && row.rssi < RSSI_THRESHOLD);
+      const roam = row.events.includes('ROAM');
+      if (weak && !roam) {
+        if (!start) start = row;
+        cur.push(row);
+        // Track the strongest neighboring AP seen during this sticky period
+        for (const nb of parseNeighbors(row.neighbors)) {
+          if (nb.rssi > bestNbRssi) { bestNbRssi = nb.rssi; bestNbBssid = nb.bssid; }
+        }
+      } else flushWithNb();
+    }
+    flushWithNb();
+  }
+  return periods.sort((a, b) => b.durMin - a.durMin);
+}
+
+// ── Chart ─────────────────────────────────────────────────────────────────────
+function machineColor(m) { return COLORS[machines.indexOf(m) % COLORS.length]; }
+
+function roamAnnotations() {
+  const anns = {};
+  let n = 0;
+  for (const row of allRows) {
+    if (!activeMachines.has(row.hostname)) continue;
+    if (!row.events.includes('ROAM')) continue;
+    if (n >= 120) break; // cap for performance
+    anns[`r${n++}`] = {
+      type: 'line', xMin: row.time, xMax: row.time,
+      borderColor: '#ef444466', borderWidth: 1, borderDash: [3, 4],
+    };
+  }
+  return anns;
+}
+
+const timeAxis = {
+  type: 'time',
+  time: { tooltipFormat: 'yyyy-MM-dd HH:mm:ss', displayFormats: { hour: 'EEE HH:mm', day: 'MMM d' } },
+  grid: { color: '#f3f4f6' },
+  ticks: { color: '#9ca3af', maxTicksLimit: 8 },
+};
+
+function buildCharts() {
+  if (rssiChart) { rssiChart.destroy(); rssiChart = null; }
+  if (txChart)   { txChart.destroy();   txChart   = null; }
+  if (snrChart)  { snrChart.destroy();  snrChart  = null; }
+
+  const rssiSets = [...activeMachines].map(m => {
+    const c    = machineColor(m);
+    const data = allRows.filter(r => r.hostname === m && r.rssi !== null)
+                        .map(r => ({ x: r.time, y: r.rssi }));
+    return { label: m, data, borderColor: c, backgroundColor: c+'18',
+             borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 4, tension: 0.1, fill: false };
+  });
+
+  const txSets = [...activeMachines].map(m => {
+    const c    = machineColor(m);
+    const data = allRows.filter(r => r.hostname === m && r.txRate !== null)
+                        .map(r => ({ x: r.time, y: r.txRate }));
+    return { label: m, data, borderColor: c, backgroundColor: c+'18',
+             borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 4, tension: 0.1, fill: false };
+  });
+
+  const snrSets = [...activeMachines].map(m => {
+    const c    = machineColor(m);
+    const data = allRows
+      .filter(r => r.hostname === m && r.rssi !== null && r.noise !== null)
+      .map(r => ({ x: r.time, y: r.rssi - r.noise }));
+    return { label: m, data, borderColor: c, backgroundColor: c+'18',
+             borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 4, tension: 0.1, fill: false };
+  });
+
+  rssiChart = new Chart(document.getElementById('rssi-chart'), {
+    type: 'line',
+    data: { datasets: rssiSets },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { labels: { color: '#374151', font: { size: 12 }, boxWidth: 12 } },
+        annotation: {
+          annotations: {
+            thr: {
+              type: 'line', yMin: RSSI_THRESHOLD, yMax: RSSI_THRESHOLD,
+              borderColor: '#ef444490', borderWidth: 1.5, borderDash: [5, 4],
+              label: { content: `Gräns (${RSSI_THRESHOLD} dBm)`, display: true,
+                       position: 'end', backgroundColor: '#ef4444', color: 'white',
+                       font: { size: 10 }, padding: { x: 6, y: 3 } }
+            },
+            ...roamAnnotations(),
+          }
+        },
+      },
+      scales: {
+        x: timeAxis,
+        y: {
+          min: -100, max: -20,
+          title: { display: true, text: 'dBm', color: '#9ca3af', font: { size: 11 } },
+          grid: { color: '#f3f4f6' }, ticks: { color: '#9ca3af' },
+        }
+      }
+    }
+  });
+
+  txChart = new Chart(document.getElementById('tx-chart'), {
+    type: 'line',
+    data: { datasets: txSets },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { labels: { color: '#374151', font: { size: 12 }, boxWidth: 12 } },
+        annotation: {
+          annotations: {
+            thr: {
+              type: 'line', yMin: TX_THRESHOLD, yMax: TX_THRESHOLD,
+              borderColor: '#f59e0b90', borderWidth: 1.5, borderDash: [5, 4],
+              label: { content: `Gräns (${TX_THRESHOLD} Mbit/s)`, display: true,
+                       position: 'end', backgroundColor: '#f59e0b', color: 'white',
+                       font: { size: 10 }, padding: { x: 6, y: 3 } }
+            }
+          }
+        },
+      },
+      scales: {
+        x: timeAxis,
+        y: {
+          min: 0,
+          title: { display: true, text: 'Mbit/s', color: '#9ca3af', font: { size: 11 } },
+          grid: { color: '#f3f4f6' }, ticks: { color: '#9ca3af' },
+        }
+      }
+    }
+  });
+
+  snrChart = new Chart(document.getElementById('snr-chart'), {
+    type: 'line',
+    data: { datasets: snrSets },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { labels: { color: '#374151', font: { size: 12 }, boxWidth: 12 } },
+        annotation: {
+          annotations: {
+            thr: {
+              type: 'line', yMin: SNR_THRESHOLD, yMax: SNR_THRESHOLD,
+              borderColor: '#ef444490', borderWidth: 1.5, borderDash: [5, 4],
+              label: { content: `Gräns (${SNR_THRESHOLD} dB)`, display: true,
+                       position: 'end', backgroundColor: '#ef4444', color: 'white',
+                       font: { size: 10 }, padding: { x: 6, y: 3 } }
+            },
+            good: {
+              type: 'line', yMin: 25, yMax: 25,
+              borderColor: '#10b98140', borderWidth: 1, borderDash: [3, 6],
+              label: { content: 'Bra (25 dB)', display: true,
+                       position: 'end', backgroundColor: '#10b981', color: 'white',
+                       font: { size: 10 }, padding: { x: 6, y: 3 } }
+            },
+          }
+        },
+      },
+      scales: {
+        x: timeAxis,
+        y: {
+          min: 0,
+          title: { display: true, text: 'dB', color: '#9ca3af', font: { size: 11 } },
+          grid: { color: '#f3f4f6' }, ticks: { color: '#9ca3af' },
+        }
+      }
+    }
+  });
+}
+
+// ── Render ────────────────────────────────────────────────────────────────────
+function renderStats() {
+  const vis     = allRows.filter(r => activeMachines.has(r.hostname));
+  const roams   = vis.filter(r => r.events.includes('ROAM')).length;
+  const sticky  = detectStickyPeriods(vis);
+  const weakCnt = vis.filter(r => {
+    const snr = (r.rssi !== null && r.noise !== null) ? r.rssi - r.noise : null;
+    return snr !== null ? snr < SNR_THRESHOLD : (r.rssi !== null && r.rssi < RSSI_THRESHOLD);
+  }).length;
+  const weakH   = (weakCnt * 15 / 3600).toFixed(1); // 15 s samples
+  const times   = vis.map(r => r.time).sort((a,b)=>a-b);
+  const fmt     = t => new Date(t).toLocaleDateString('sv');
+  const period  = times.length >= 2 ? `${fmt(times[0])} – ${fmt(times.at(-1))}` : '—';
+
+  document.getElementById('stats-bar').innerHTML = `
+    <div class="stat-card">
+      <span class="stat-value">${activeMachines.size}</span>
+      <span class="stat-label">Maskiner</span>
+      <span class="stat-sub">${period}</span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-value ${roams > 0 ? 'amber' : 'green'}">${roams}</span>
+      <span class="stat-label">AP-byten (ROAM)</span>
+      <span class="stat-sub">Registrerade nätverksbyten</span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-value ${sticky.length > 0 ? 'red' : 'green'}">${sticky.length}</span>
+      <span class="stat-label">Sticky-perioder</span>
+      <span class="stat-sub">Svag signal &gt;5 min utan AP-byte</span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-value ${parseFloat(weakH) > 1 ? 'amber' : 'green'}">${weakH}h</span>
+      <span class="stat-label">Svag signal totalt</span>
+      <span class="stat-sub">SNR under ${SNR_THRESHOLD} dB</span>
+    </div>
+  `;
+}
+
+function renderMachineFilters() {
+  const wrap = document.getElementById('machine-filters');
+  wrap.querySelectorAll('.machine-pill').forEach(el => el.remove());
+  for (const m of machines) {
+    const c   = machineColor(m);
+    const btn = document.createElement('button');
+    btn.className    = 'machine-pill active';
+    btn.textContent  = m;
+    btn.style.color  = 'white';
+    btn.style.backgroundColor = c;
+    btn.style.borderColor     = c;
+    btn.dataset.machine = m;
+    btn.addEventListener('click', () => {
+      if (activeMachines.has(m)) {
+        if (activeMachines.size === 1) return;
+        activeMachines.delete(m);
+        btn.className = 'machine-pill inactive';
+        btn.style.color = c;
+        btn.style.backgroundColor = 'transparent';
+      } else {
+        activeMachines.add(m);
+        btn.className = 'machine-pill active';
+        btn.style.color = 'white';
+        btn.style.backgroundColor = c;
+      }
+      updateAll();
+    });
+    wrap.appendChild(btn);
+  }
+}
+
+function renderRoamTable() {
+  const vis   = allRows.filter(r => activeMachines.has(r.hostname)).sort((a,b)=>a.time-b.time);
+  const roams = getRoamEvents(vis);
+  document.getElementById('roam-count').textContent = `${roams.length} händelser`;
+
+  // Sticky verdict in roam card
+  const verdictEl = document.getElementById('sticky-verdict');
+  if (roams.length === 0) {
+    verdictEl.innerHTML = `<div class="verdict ok">✓ Inga AP-byten registrerade. Enheten har inte roamat under mätperioden.</div>`;
+  } else {
+    verdictEl.innerHTML = '';
+  }
+
+  const wrap = document.getElementById('roam-table');
+  if (!roams.length) { wrap.innerHTML = ''; return; }
+  wrap.innerHTML = `
+    <table>
+      <thead><tr>
+        <th>Tidpunkt</th><th>Dator</th><th>Nätverk</th>
+        <th>Från BSSID</th><th>Till BSSID</th><th>Signal</th><th>Hastighet</th><th>PHY</th><th>Bredd</th>
+      </tr></thead>
+      <tbody>${roams.map(r => `
+        <tr>
+          <td>${r.ts}</td>
+          <td>${r.hostname}</td>
+          <td>${r.ssid}</td>
+          <td class="mono">${r.fromBSSID}</td>
+          <td class="mono">${r.toBSSID}</td>
+          <td><span class="badge ${r.rssi !== null && r.rssi < RSSI_THRESHOLD ? 'badge-red' : 'badge-amber'}">${r.rssi ?? 'N/A'} dBm</span></td>
+          <td>${r.txRate !== null ? r.txRate + ' Mbit/s' : 'N/A'}</td>
+          <td>${r.phyMode ? `<span class="badge badge-blue">${r.phyMode}</span>` : '—'}</td>
+          <td>${r.widthMHz !== null ? r.widthMHz + ' MHz' : '—'}</td>
+        </tr>`).join('')}
+      </tbody>
+    </table>`;
+}
+
+function renderStickyTable() {
+  const vis     = allRows.filter(r => activeMachines.has(r.hostname));
+  const periods = detectStickyPeriods(vis);
+  const totalMin = periods.reduce((s, p) => s + p.durMin, 0);
+
+  document.getElementById('sticky-count').textContent =
+    periods.length ? `${periods.length} perioder, ${totalMin} min totalt` : '0 perioder';
+
+  const verdictEl = document.getElementById('sticky-analysis-verdict');
+  if (!periods.length) {
+    verdictEl.innerHTML = `<div class="verdict ok">✓ Ingen sticky client-indikation hittades. Enheten verkar byta AP utan problem.</div>`;
+  } else {
+    verdictEl.innerHTML = `
+      <div class="verdict warn">
+        ⚠ <strong>${periods.length} sticky-period${periods.length > 1 ? 'er' : ''} — ${totalMin} minuter totalt</strong>
+        med SNR under ${SNR_THRESHOLD} dB utan AP-byte. Enheten verkar förbli ansluten
+        till en fjärran accesspunkt trots att en närmre AP troligen fanns tillgänglig.
+        Använd tabellen nedan som underlag för nätverksadmin.
+      </div>`;
+  }
+
+  const wrap = document.getElementById('sticky-table');
+  if (!periods.length) { wrap.innerHTML = ''; return; }
+  wrap.innerHTML = `
+    <table>
+      <thead><tr>
+        <th>Dator</th><th>Nätverk</th><th>Från</th><th>Till</th>
+        <th>Längd</th><th>Medel-SNR</th><th>Medel Tx</th>
+        <th>Bästa granne (BSSID)</th><th>RSSI-gap</th>
+      </tr></thead>
+      <tbody>${periods.map(p => {
+        const gap = (p.bestNbRssi !== null && p.avgRssi !== null)
+          ? p.bestNbRssi - p.avgRssi : null;
+        const gapBadge = gap !== null
+          ? `<span class="badge ${gap >= 10 ? 'badge-red' : 'badge-amber'}">+${gap} dB</span>`
+          : '—';
+        const snrDisp = p.avgSnr !== null
+          ? `<span class="badge ${p.avgSnr < SNR_THRESHOLD ? 'badge-red' : 'badge-amber'}">${p.avgSnr} dB</span>`
+          : 'N/A';
+        return `
+        <tr>
+          <td>${p.hostname}</td>
+          <td>${p.ssid}</td>
+          <td style="font-size:12px">${p.start}</td>
+          <td style="font-size:12px">${p.end}</td>
+          <td><span class="badge ${p.durMin >= 30 ? 'badge-red' : 'badge-amber'}">${p.durMin} min</span></td>
+          <td>${snrDisp}</td>
+          <td>${p.avgTxRate !== null ? p.avgTxRate + ' Mbit/s' : 'N/A'}</td>
+          <td class="mono" style="font-size:11px">${p.bestNbBssid ?? '—'}</td>
+          <td>${gapBadge}</td>
+        </tr>`;
+      }).join('')}
+      </tbody>
+    </table>`;
+}
+
+function updateAll() {
+  renderStats();
+  buildCharts();
+  renderRoamTable();
+  renderStickyTable();
+}
+
+// ── File loading ──────────────────────────────────────────────────────────────
+function loadFiles(files) {
+  const readers = [...files].filter(f => f.name.endsWith('.csv')).map(f =>
+    new Promise(resolve => {
+      const r = new FileReader();
+      r.onload = e => resolve({ name: f.name, text: e.target.result });
+      r.readAsText(f);
+    })
+  );
+  if (!readers.length) return;
+
+  Promise.all(readers).then(results => {
+    allRows = [];
+    for (const { name, text } of results) allRows.push(...parseCSV(text, name));
+    allRows.sort((a, b) => a.time - b.time);
+
+    const seen = new Set();
+    machines = [];
+    for (const r of allRows) { if (!seen.has(r.hostname)) { seen.add(r.hostname); machines.push(r.hostname); } }
+    activeMachines = new Set(machines);
+
+    const names = results.map(r => r.name).join(', ');
+    document.getElementById('header-meta').textContent = names;
+    document.getElementById('header-reload').style.display = 'inline';
+
+    document.getElementById('upload-section').style.display    = 'none';
+    document.getElementById('analysis-section').style.display  = 'block';
+
+    renderMachineFilters();
+    updateAll();
+  });
+}
+
+function resetToUpload() {
+  allRows = []; machines = []; activeMachines = new Set();
+  if (rssiChart) { rssiChart.destroy(); rssiChart = null; }
+  if (txChart)   { txChart.destroy();   txChart   = null; }
+  if (snrChart)  { snrChart.destroy();  snrChart  = null; }
+  document.getElementById('analysis-section').style.display = 'none';
+  document.getElementById('upload-section').style.display   = 'flex';
+  document.getElementById('header-meta').textContent = '';
+  document.getElementById('header-reload').style.display = 'none';
+  document.getElementById('file-input').value = '';
+}
+
+// ── Events ────────────────────────────────────────────────────────────────────
+document.getElementById('file-input').addEventListener('change', e => {
+  if (e.target.files.length) loadFiles(e.target.files);
+});
+
+const dropZone = document.getElementById('drop-zone');
+dropZone.addEventListener('dragover',  e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', ()  => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('drag-over');
+  loadFiles(e.dataTransfer.files);
+});
+</script>
+</body>
+</html>

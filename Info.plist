@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>se.wifi.analyzer</string>
+
+    <key>CFBundleName</key>
+    <string>WiFiAnalyzer</string>
+
+    <key>CFBundleDisplayName</key>
+    <string>WiFi Analyzer</string>
+
+    <key>CFBundleExecutable</key>
+    <string>WiFiAnalyzer</string>
+
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+
+    <key>CFBundleShortVersionString</key>
+    <string>1.0</string>
+
+    <key>CFBundleVersion</key>
+    <string>1</string>
+
+    <!-- Required for SSID/BSSID access via CoreWLAN on macOS Catalina+ -->
+    <key>NSLocationUsageDescription</key>
+    <string>WiFi Analyzer behöver platstillstånd för att kunna läsa vilket WiFi-nätverk och vilken accesspunkt (BSSID) du är ansluten till. Informationen används enbart lokalt för att diagnostisera nätverksproblem.</string>
+
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>WiFi Analyzer behöver platstillstånd för att kunna läsa SSID och BSSID.</string>
+
+    <!-- Required for cachedScanResults() which lists nearby WiFi APs -->
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>WiFi Analyzer listar närliggande accesspunkter för att kunna identifiera sticky client-problem (när datorn sitter kvar på en fjärran AP trots att en närmre finns).</string>
+
+    <!-- Required for writing the log file to ~/Desktop -->
+    <key>NSDesktopFolderUsageDescription</key>
+    <string>WiFi Analyzer sparar loggfilen wifi_log_DATORNAMN.csv på Skrivbordet så att den är lätt att hitta och dela.</string>
+
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+
+    <key>NSHighResolutionCapable</key>
+    <true/>
+
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+
+    <key>LSUIElement</key>
+    <false/>
+</dict>
+</plist>
