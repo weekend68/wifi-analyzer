@@ -160,20 +160,16 @@ class Monitor {
         }
     }
 
-    // First notification at 2 min (8 samples), then a reminder every 5 min (20 samples).
-    // Title includes how long the sticky period has been ongoing.
+    // Fires once when SNR has been below threshold for 2 min (8 samples at 15 s).
+    // Resets when signal recovers or a ROAM happens, allowing a new alert next period.
     private func checkStickyAlert(_ row: Row) {
         let isWeak = row.events.contains("SVAG")
         let isRoam = row.events.contains("ROAM")
         if isWeak && !isRoam {
             stickyCount += 1
-            if stickyCount >= 8 {
-                let sinceLastNotify = stickyCount - lastNotifyAt
-                if lastNotifyAt == 0 || sinceLastNotify >= 20 {
-                    lastNotifyAt = stickyCount
-                    let durMin = stickyCount * 15 / 60
-                    sendStickyNotification(row, duration: durMin)
-                }
+            if stickyCount == 8 {
+                lastNotifyAt = stickyCount
+                sendStickyNotification(row, duration: 2)
             }
         } else {
             stickyCount  = 0
