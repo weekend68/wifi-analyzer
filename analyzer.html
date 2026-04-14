@@ -402,8 +402,13 @@ function detectStickyPeriods(rows) {
           });
         }
       }
-      start = null; cur = []; bestNbRssi = -Infinity; bestNbBssid = null;
+      start = null; cur = []; bestNbRssi = -Infinity; bestNbBssid = null; gapCount = 0;
     };
+
+    // Allow up to 2 consecutive good samples (30 s) inside a weak period before
+    // ending it — prevents a single-sample blip from splitting one period in two.
+    let gapCount = 0;
+    const MAX_GAP = 2;
 
     for (const row of machRows) {
       // SNR is primary threshold; fall back to RSSI if noise not recorded
@@ -411,14 +416,21 @@ function detectStickyPeriods(rows) {
       const weak = snr !== null ? snr < SNR_THRESHOLD
                                 : (row.rssi !== null && row.rssi < RSSI_THRESHOLD);
       const roam = row.events.includes('ROAM');
-      if (weak && !roam) {
+      if (roam) {
+        flushWithNb();
+      } else if (weak) {
         if (!start) start = row;
         cur.push(row);
+        gapCount = 0;
         // Track the strongest neighboring AP seen during this sticky period
         for (const nb of parseNeighbors(row.neighbors)) {
           if (nb.rssi > bestNbRssi) { bestNbRssi = nb.rssi; bestNbBssid = nb.bssid; }
         }
-      } else flushWithNb();
+      } else if (start) {
+        // Brief recovery inside an ongoing period — tolerate before flushing
+        gapCount++;
+        if (gapCount > MAX_GAP) flushWithNb();
+      }
     }
     flushWithNb();
   }

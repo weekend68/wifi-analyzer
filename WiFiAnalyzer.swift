@@ -104,8 +104,8 @@ class Monitor {
     private var prevBSSID      = ""
     private var active         = false
     private var generation     = 0          // increments on each start()
-    private var stickyCount    = 0          // consecutive weak samples without ROAM
-    private var stickyNotified = false      // prevents repeat alerts per period
+    private var stickyCount  = 0   // consecutive weak samples without ROAM
+    private var lastNotifyAt = 0   // stickyCount value when last notification was sent
     private let queue      = DispatchQueue(label: "se.wifi.analyzer", qos: .utility)
     private let fmt: DateFormatter = {
         let f = DateFormatter()
@@ -129,18 +129,18 @@ class Monitor {
     }
 
     func start() {
-        active         = true
-        stickyCount    = 0
-        stickyNotified = false
-        generation    += 1
+        active       = true
+        stickyCount  = 0
+        lastNotifyAt = 0
+        generation  += 1
         let gen = generation
         queue.async { [weak self] in self?.loop(gen: gen) }
     }
 
     func stop() {
-        active         = false
-        stickyCount    = 0
-        stickyNotified = false
+        active       = false
+        stickyCount  = 0
+        lastNotifyAt = 0
     }
 
     private func loop(gen: Int) {
@@ -160,30 +160,36 @@ class Monitor {
         }
     }
 
-    // Fires a notification once when SNR has been below threshold for 2 minutes
-    // (8 consecutive samples at 15 s interval) with no AP switch in between.
+    // First notification at 2 min (8 samples), then a reminder every 5 min (20 samples).
+    // Title includes how long the sticky period has been ongoing.
     private func checkStickyAlert(_ row: Row) {
         let isWeak = row.events.contains("SVAG")
         let isRoam = row.events.contains("ROAM")
         if isWeak && !isRoam {
             stickyCount += 1
-            if stickyCount == 8 && !stickyNotified {
-                stickyNotified = true
-                sendStickyNotification(row)
+            if stickyCount >= 8 {
+                let sinceLastNotify = stickyCount - lastNotifyAt
+                if lastNotifyAt == 0 || sinceLastNotify >= 20 {
+                    lastNotifyAt = stickyCount
+                    let durMin = stickyCount * 15 / 60
+                    sendStickyNotification(row, duration: durMin)
+                }
             }
         } else {
-            stickyCount    = 0
-            stickyNotified = false
+            stickyCount  = 0
+            lastNotifyAt = 0
         }
     }
 
-    private func sendStickyNotification(_ row: Row) {
-        let content       = UNMutableNotificationContent()
-        content.title     = "Sticky client detekterat"
-        let snrStr = row.snr.map    { "\($0) dB"     } ?? "N/A"
-        let txStr  = row.txRate.map { "\($0) Mbit/s" } ?? "N/A"
-        content.body  = "Svag signal i 2 min utan AP-byte — SNR \(snrStr), Tx \(txStr)\nAP: \(row.bssid)"
+    private func sendStickyNotification(_ row: Row, duration: Int) {
+        let content   = UNMutableNotificationContent()
+        content.title = "Sticky client — \(duration) min"
+        let snrStr    = row.snr.map    { "\($0) dB"     } ?? "N/A"
+        let txStr     = row.txRate.map { "\($0) Mbit/s" } ?? "N/A"
+        content.body  = "Svag signal utan AP-byte — SNR \(snrStr), Tx \(txStr)\nAP: \(row.bssid)"
         content.sound = .default
+        // timeSensitive breaks through Focus and stays more prominent than a plain banner
+        content.interruptionLevel = .timeSensitive
         let req = UNNotificationRequest(identifier: UUID().uuidString,
                                          content: content, trigger: nil)
         UNUserNotificationCenter.current().add(req)
