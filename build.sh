@@ -20,12 +20,20 @@ echo "Bygger $APP …"
 mkdir -p "$APP/Contents/MacOS"
 mkdir -p "$APP/Contents/Resources"
 
+# Bake build date into a generated file.
+# Swift only allows top-level executable statements in main.swift, so we rename
+# the source to main.swift for compilation and keep the original untouched.
+echo "let buildDate = \"$(date +"%Y-%m-%d %H:%M")\"" > BuildDate.swift
+cp WiFiAnalyzer.swift main.swift
+
 # Compile
 swiftc -framework Cocoa -framework CoreWLAN -framework CoreLocation \
        -framework UserNotifications \
        -O \
-       WiFiAnalyzer.swift \
+       main.swift BuildDate.swift \
        -o "$BIN"
+
+rm BuildDate.swift main.swift
 
 # Copy plist and PkgInfo
 cp Info.plist "$APP/Contents/Info.plist"

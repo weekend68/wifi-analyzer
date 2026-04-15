@@ -41,7 +41,7 @@ struct Row {
 
 // MARK: - Shell helpers
 
-func shellOut(_ path: String, _ args: [String]) -> String {
+func shellOut(_ path: String, _ args: [String], timeout: TimeInterval = 10) -> String {
     let p = Process()
     p.executableURL = URL(fileURLWithPath: path)
     p.arguments = args
@@ -49,6 +49,11 @@ func shellOut(_ path: String, _ args: [String]) -> String {
     p.standardOutput = pipe
     p.standardError  = Pipe()
     try? p.run()
+    // Hard deadline — kills the process if it hasn't exited (e.g. ping blocking at wake)
+    let deadline = DispatchTime.now() + timeout
+    DispatchQueue.global().asyncAfter(deadline: deadline) {
+        if p.isRunning { p.terminate() }
+    }
     p.waitUntilExit()
     return String(data: pipe.fileHandleForReading.readDataToEndOfFile(),
                   encoding: .utf8) ?? ""
@@ -98,7 +103,8 @@ func pingStats(host: String) -> (avg: Double?, loss: Double) {
 
 class Monitor {
     let csvPath: String
-    var onRow: ((Row) -> Void)?
+    var onRow:      ((Row)    -> Void)?
+    var onAutoRoam: ((String) -> Void)?
 
     private let hostname: String
     private var prevBSSID      = ""
@@ -170,11 +176,30 @@ class Monitor {
             if stickyCount == 8 {
                 lastNotifyAt = stickyCount
                 sendStickyNotification(row, duration: 2)
+                attemptAutoRoam(row)
             }
         } else {
             stickyCount  = 0
             lastNotifyAt = 0
         }
+    }
+
+    // Disassociates from the current AP if a significantly better neighbor is visible.
+    // macOS then reconnects automatically to the best available AP.
+    // Only triggers if best neighbor is >= 15 dB stronger than current RSSI.
+    private func attemptAutoRoam(_ row: Row) {
+        guard !row.neighbors.isEmpty, row.neighbors != "N/A" else { return }
+        let parts = row.neighbors.components(separatedBy: "|")[0]
+                                  .components(separatedBy: "@")
+        guard parts.count == 2,
+              let nbRssi = Int(parts[1]),
+              let curRssi = row.rssi,
+              nbRssi - curRssi >= 15 else { return }
+
+        CWWiFiClient.shared().interface()?.disassociate()
+        let gap = nbRssi - curRssi
+        let msg = "↻ Auto-roam: kopplade från \(row.bssid) — granne \(parts[0]) är +\(gap) dB starkare"
+        DispatchQueue.main.async { [weak self] in self?.onAutoRoam?(msg) }
     }
 
     private func sendStickyNotification(_ row: Row, duration: Int) {
@@ -250,6 +275,8 @@ class Monitor {
         if let s = snr { if s < 20 { events.append("SVAG") } }
         else if let r = rssi, r < -72 { events.append("SVAG") }
         if let t = tx, t < 50 { events.append("LÅGT") }
+        // Narrow channel: 20 MHz on 5 GHz (ch 36+) means suboptimal negotiation
+        if widthMHz == 20, let c = ch, c >= 36 { events.append("SMAL") }
         if valid { prevBSSID = bssid }
 
         return Row(ts: fmt.string(from: Date()),
@@ -290,7 +317,7 @@ class AppWindow: NSWindowController, NSWindowDelegate, CLLocationManagerDelegate
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered, defer: false
         )
-        win.title = "WiFi Analyzer"
+        win.title = "WiFi Analyzer (\(buildDate))"
         win.minSize = NSSize(width: 560, height: 300)
         win.center()
         win.isReleasedWhenClosed = false
@@ -365,6 +392,9 @@ class AppWindow: NSWindowController, NSWindowDelegate, CLLocationManagerDelegate
             let path = self.monitor.csvPath
                 .replacingOccurrences(of: NSHomeDirectory(), with: "~")
             self.lbl.stringValue = "Nätverk: \(net)   Loggar: \(path)"
+        }
+        monitor.onAutoRoam = { [weak self] msg in
+            self?.log(msg, .systemBlue)
         }
         monitor.start()
     }
