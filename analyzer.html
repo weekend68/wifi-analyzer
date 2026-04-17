@@ -92,6 +92,26 @@
     .machine-pill.active  { color: white !important; }
     .machine-pill.inactive { opacity: 0.35; background: transparent !important; }
 
+    /* ── Date filter ── */
+    .date-filter {
+      display: flex; gap: 8px; margin-bottom: 14px; align-items: center; flex-wrap: wrap;
+    }
+    .date-filter > span {
+      font-size: 11px; font-weight: 700; color: #6b7280; text-transform: uppercase;
+      letter-spacing: 0.06em; margin-right: 4px;
+    }
+    .date-filter input[type="date"] {
+      padding: 5px 10px; border-radius: 6px; border: 1.5px solid #e5e7eb;
+      font-size: 13px; font-family: inherit; color: #374151; background: white; cursor: pointer;
+    }
+    .date-filter input[type="date"]:focus { outline: none; border-color: #4f46e5; }
+    .date-reset {
+      padding: 5px 12px; border-radius: 6px; border: 1.5px solid #e5e7eb;
+      font-size: 12px; font-family: inherit; color: #6b7280; background: white;
+      cursor: pointer; transition: all 0.15s;
+    }
+    .date-reset:hover { border-color: #4f46e5; color: #4f46e5; }
+
     /* ── Chart card ── */
     .chart-card {
       background: white; border-radius: 10px; padding: 20px 24px;
@@ -182,6 +202,14 @@
     <span>Maskiner:</span>
   </div>
 
+  <div class="date-filter" id="date-filter">
+    <span>Period:</span>
+    <input type="date" id="date-from" title="Från datum">
+    <span style="color:#9ca3af">–</span>
+    <input type="date" id="date-to" title="Till datum">
+    <button class="date-reset" onclick="resetDateFilter()">Alla dagar</button>
+  </div>
+
   <div class="chart-card">
     <h3>Signalstyrka (RSSI) — röd streckad linje = gräns för svag signal</h3>
     <div class="chart-wrap"><canvas id="rssi-chart"></canvas></div>
@@ -229,12 +257,25 @@ const COLORS = [
 ];
 
 // ── State ─────────────────────────────────────────────────────────────────────
-let allRows       = [];
-let machines      = [];
+let allRows        = [];
+let machines       = [];
 let activeMachines = new Set();
-let rssiChart     = null;
-let txChart       = null;
-let snrChart      = null;
+let dateFrom       = null;   // start-of-day ms, null = no filter
+let dateTo         = null;   // exclusive end-of-day ms, null = no filter
+let rssiChart      = null;
+let txChart        = null;
+let snrChart       = null;
+
+function toDateStr(ms) { return new Date(ms).toISOString().slice(0, 10); }
+
+function visibleRows() {
+  return allRows.filter(r => {
+    if (!activeMachines.has(r.hostname))        return false;
+    if (dateFrom !== null && r.time < dateFrom) return false;
+    if (dateTo   !== null && r.time >= dateTo)  return false;
+    return true;
+  });
+}
 
 // ── CSV Parsing ───────────────────────────────────────────────────────────────
 function parseNum(s) {
@@ -443,8 +484,7 @@ function machineColor(m) { return COLORS[machines.indexOf(m) % COLORS.length]; }
 function roamAnnotations() {
   const anns = {};
   let n = 0;
-  for (const row of allRows) {
-    if (!activeMachines.has(row.hostname)) continue;
+  for (const row of visibleRows()) {
     if (!row.events.includes('ROAM')) continue;
     if (n >= 120) break; // cap for performance
     anns[`r${n++}`] = {
@@ -469,23 +509,23 @@ function buildCharts() {
 
   const rssiSets = [...activeMachines].map(m => {
     const c    = machineColor(m);
-    const data = allRows.filter(r => r.hostname === m && r.rssi !== null)
-                        .map(r => ({ x: r.time, y: r.rssi }));
+    const data = visibleRows().filter(r => r.hostname === m && r.rssi !== null)
+                             .map(r => ({ x: r.time, y: r.rssi }));
     return { label: m, data, borderColor: c, backgroundColor: c+'18',
              borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 4, tension: 0.1, fill: false };
   });
 
   const txSets = [...activeMachines].map(m => {
     const c    = machineColor(m);
-    const data = allRows.filter(r => r.hostname === m && r.txRate !== null)
-                        .map(r => ({ x: r.time, y: r.txRate }));
+    const data = visibleRows().filter(r => r.hostname === m && r.txRate !== null)
+                             .map(r => ({ x: r.time, y: r.txRate }));
     return { label: m, data, borderColor: c, backgroundColor: c+'18',
              borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 4, tension: 0.1, fill: false };
   });
 
   const snrSets = [...activeMachines].map(m => {
     const c    = machineColor(m);
-    const data = allRows
+    const data = visibleRows()
       .filter(r => r.hostname === m && r.rssi !== null && r.noise !== null)
       .map(r => ({ x: r.time, y: r.rssi - r.noise }));
     return { label: m, data, borderColor: c, backgroundColor: c+'18',
@@ -596,7 +636,7 @@ function buildCharts() {
 
 // ── Render ────────────────────────────────────────────────────────────────────
 function renderStats() {
-  const vis     = allRows.filter(r => activeMachines.has(r.hostname));
+  const vis     = visibleRows();
   const roams   = vis.filter(r => r.events.includes('ROAM')).length;
   const sticky  = detectStickyPeriods(vis);
   const weakCnt = vis.filter(r => {
@@ -664,7 +704,7 @@ function renderMachineFilters() {
 }
 
 function renderRoamTable() {
-  const vis   = allRows.filter(r => activeMachines.has(r.hostname)).sort((a,b)=>a.time-b.time);
+  const vis   = visibleRows().sort((a,b)=>a.time-b.time);
   const roams = getRoamEvents(vis);
   document.getElementById('roam-count').textContent = `${roams.length} händelser`;
 
@@ -701,7 +741,7 @@ function renderRoamTable() {
 }
 
 function renderStickyTable() {
-  const vis     = allRows.filter(r => activeMachines.has(r.hostname));
+  const vis     = visibleRows();
   const periods = detectStickyPeriods(vis);
   const totalMin = periods.reduce((s, p) => s + p.durMin, 0);
 
@@ -784,6 +824,17 @@ function loadFiles(files) {
     for (const r of allRows) { if (!seen.has(r.hostname)) { seen.add(r.hostname); machines.push(r.hostname); } }
     activeMachines = new Set(machines);
 
+    // Initialize date range inputs to span the full loaded data range
+    dateFrom = null; dateTo = null;
+    if (allRows.length >= 2) {
+      const df = document.getElementById('date-from');
+      const dt = document.getElementById('date-to');
+      const minStr = toDateStr(allRows[0].time);
+      const maxStr = toDateStr(allRows.at(-1).time);
+      df.min = minStr; df.max = maxStr; df.value = '';
+      dt.min = minStr; dt.max = maxStr; dt.value = '';
+    }
+
     const names = results.map(r => r.name).join(', ');
     document.getElementById('header-meta').textContent = names;
     document.getElementById('header-reload').style.display = 'inline';
@@ -796,8 +847,18 @@ function loadFiles(files) {
   });
 }
 
+function resetDateFilter() {
+  dateFrom = null; dateTo = null;
+  document.getElementById('date-from').value = '';
+  document.getElementById('date-to').value   = '';
+  updateAll();
+}
+
 function resetToUpload() {
   allRows = []; machines = []; activeMachines = new Set();
+  dateFrom = null; dateTo = null;
+  document.getElementById('date-from').value = '';
+  document.getElementById('date-to').value   = '';
   if (rssiChart) { rssiChart.destroy(); rssiChart = null; }
   if (txChart)   { txChart.destroy();   txChart   = null; }
   if (snrChart)  { snrChart.destroy();  snrChart  = null; }
@@ -811,6 +872,16 @@ function resetToUpload() {
 // ── Events ────────────────────────────────────────────────────────────────────
 document.getElementById('file-input').addEventListener('change', e => {
   if (e.target.files.length) loadFiles(e.target.files);
+});
+
+document.getElementById('date-from').addEventListener('change', e => {
+  dateFrom = e.target.value ? new Date(e.target.value).getTime() : null;
+  updateAll();
+});
+document.getElementById('date-to').addEventListener('change', e => {
+  // Add one full day so "till datum" is inclusive
+  dateTo = e.target.value ? new Date(e.target.value).getTime() + 86_400_000 : null;
+  updateAll();
 });
 
 const dropZone = document.getElementById('drop-zone');

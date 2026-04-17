@@ -290,11 +290,19 @@ class Monitor {
     }
 
     private func appendCSV(_ row: Row) {
-        guard let data = (row.csv + "\n").data(using: .utf8),
-              let fh   = FileHandle(forWritingAtPath: csvPath) else { return }
-        fh.seekToEndOfFile()
-        fh.write(data)
-        fh.closeFile()
+        guard let data = (row.csv + "\n").data(using: .utf8) else { return }
+        let url = URL(fileURLWithPath: csvPath)
+        if let fh = try? FileHandle(forWritingTo: url) {
+            defer { try? fh.close() }
+            fh.seekToEndOfFile()
+            fh.write(data)
+        } else {
+            // File missing (e.g. iCloud eviction or manual deletion) — recreate with header
+            let header = "timestamp,hostname,ssid,bssid,rssi_dbm,noise_dbm,snr," +
+                         "phy_mode,width_mhz,channel,tx_rate_mbit," +
+                         "gateway_ping_ms,packet_loss_pct,neighbors,event\n"
+            try? (header + row.csv + "\n").write(toFile: csvPath, atomically: true, encoding: .utf8)
+        }
     }
 }
 
@@ -445,6 +453,15 @@ class AppWindow: NSWindowController, NSWindowDelegate, CLLocationManagerDelegate
             .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
             .foregroundColor: color,
         ], range: NSRange(location: 0, length: a.length))
+        // Trim old content when buffer grows too large (prevents layout recursion after extended use)
+        if let storage = tv.textStorage, storage.length > 80_000 {
+            let s  = storage.string as NSString
+            let nl = s.range(of: "\n", options: [],
+                             range: NSRange(location: storage.length - 60_000, length: 60_000))
+            if nl.location != NSNotFound {
+                storage.deleteCharacters(in: NSRange(location: 0, length: nl.location + 1))
+            }
+        }
         tv.textStorage?.append(a)
         tv.scrollRangeToVisible(NSRange(location: tv.string.count, length: 0))
     }
